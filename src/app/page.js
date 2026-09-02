@@ -948,11 +948,35 @@ function ChurchMembershipSystem() {
     const isTraineeMode = searchParams.get('role') === 'trainee';
     const cellId = leaderCell?.id || activeCell?.id || selectedCellForConfig?.id;
     if (!cellId) {
-      alert('Por favor, selecione uma célula.');
+      alert('Por favor, selecione uma célula ou setor.');
       return;
     }
     if (!leaderConfigForm.email || !leaderConfigForm.password) {
       alert('Por favor, preencha o e-mail e a senha.');
+      return;
+    }
+
+    if (selectedCellForConfig?.isSector) {
+      const payload = {
+        login_email: leaderConfigForm.email,
+        login_password: leaderConfigForm.password
+      };
+      
+      const { error } = await supabase.from('sectors').update(payload).eq('id', cellId);
+      if (error) {
+        alert('Erro ao salvar configuração do setor: ' + error.message);
+      } else {
+        try {
+          await supabase.auth.signUp({
+            email: leaderConfigForm.email,
+            password: leaderConfigForm.password,
+          });
+        } catch(e) {}
+        alert('Acesso do Setor configurado com sucesso! Agora use seu e-mail e senha na tela inicial.');
+        setShowLeaderConfig(false);
+        setSelectedCellForConfig(null);
+        fetchData();
+      }
       return;
     }
 
@@ -1532,31 +1556,29 @@ function ChurchMembershipSystem() {
               <InputCompact label="SENHA" value={authForm.password} onChange={val => setAuthForm({ ...authForm, password: val })} dark={true} type="password" autoCapitalize="off" />
               <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white py-5 rounded-2xl font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-blue-900/20 active:scale-95">Entrar no Painel</button>
               
-              {searchParams.get('sectorLogin') !== 'true' && (
-                <button 
-                  type="button" 
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    // Se tem cellId na URL, usar essa célula diretamente
-                    if (hasCellParam) {
-                      const cell = activeCell || cells.find(c => String(c.id) === String(currentCellId));
-                      if (cell) {
-                        setSelectedCellForConfig(cell);
-                        setActiveCell(cell);
-                      }
-                    } else {
-                      setSelectedCellForConfig(null);
+              <button 
+                type="button" 
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  // Se tem cellId na URL, usar essa célula diretamente
+                  if (hasCellParam) {
+                    const cell = activeCell || cells.find(c => String(c.id) === String(currentCellId));
+                    if (cell) {
+                      setSelectedCellForConfig(cell);
+                      setActiveCell(cell);
                     }
-                    setLeaderConfigForm({ email: '', password: '' });
-                    setShowLeaderConfig(true);
-                  }}
-                  className="w-full mt-4 border border-emerald-600/30 text-emerald-500 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-emerald-600/10 transition-all flex flex-col items-center gap-1"
-                >
-                  <span className="opacity-50 text-[7px]">Líder de Célula</span>
-                  PRIMEIRO ACESSO? CADASTRE SUA SENHA
-                </button>
-              )}
+                  } else {
+                    setSelectedCellForConfig(null);
+                  }
+                  setLeaderConfigForm({ email: '', password: '' });
+                  setShowLeaderConfig(true);
+                }}
+                className="w-full mt-4 border border-emerald-600/30 text-emerald-500 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-emerald-600/10 transition-all flex flex-col items-center gap-1"
+              >
+                <span className="opacity-50 text-[7px]">Líder de Célula / Setor</span>
+                PRIMEIRO ACESSO? CADASTRE SUA SENHA
+              </button>
 
               <div className="text-center pt-2">
                 <button 
@@ -1610,33 +1632,48 @@ function ChurchMembershipSystem() {
                     : 'Selecione sua célula e defina o e-mail e senha que você usará para acessar o painel.'}
                 </p>
                 
-                {/* Seletor de célula â€” mostra todas as células sem login configurado */}
                 {!activeCell && (
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Selecione sua Célula</label>
+                    <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Selecione sua Célula ou Setor</label>
                     <select
-                      value={selectedCellForConfig?.id || ''}
+                      value={selectedCellForConfig ? (selectedCellForConfig.isSector ? `sector-${selectedCellForConfig.id}` : selectedCellForConfig.id) : ''}
                       onChange={(e) => {
-                        const cell = cells.find(c => String(c.id) === String(e.target.value));
-                        setSelectedCellForConfig(cell || null);
+                        const val = e.target.value;
+                        if (!val) {
+                          setSelectedCellForConfig(null);
+                          return;
+                        }
+                        if (val.startsWith('sector-')) {
+                          const sId = val.replace('sector-', '');
+                          const sector = sectors.find(s => String(s.id) === sId);
+                          setSelectedCellForConfig(sector ? { ...sector, isSector: true } : null);
+                        } else {
+                          const cell = cells.find(c => String(c.id) === val);
+                          setSelectedCellForConfig(cell || null);
+                        }
                       }}
                       className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white font-bold text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50 appearance-none"
                       required
                     >
-                      <option value="" className="bg-slate-900">-- Escolha sua célula --</option>
+                      <option value="" className="bg-slate-900">-- Escolha sua célula ou setor --</option>
                       {(() => {
                         // Agrupar células por setor
                         const grouped = {};
                         cells.forEach(c => {
                           const sectorName = sectors.find(s => s.id === c.sector_id)?.name || 'Sem Setor';
-                          if (!grouped[sectorName]) grouped[sectorName] = [];
-                          grouped[sectorName].push(c);
+                          if (!grouped[sectorName]) grouped[sectorName] = { sector: sectors.find(s => s.id === c.sector_id), cells: [] };
+                          grouped[sectorName].cells.push(c);
                         });
-                        return Object.entries(grouped).map(([sectorName, sectorCells]) => (
+                        return Object.entries(grouped).map(([sectorName, data]) => (
                           <optgroup key={sectorName} label={sectorName}>
-                            {sectorCells.sort((a, b) => a.name.localeCompare(b.name)).map(c => (
+                            {data.sector && (
+                              <option value={`sector-${data.sector.id}`} className="bg-slate-800 text-blue-400 font-black">
+                                ✨ LÍDER DO SETOR: {data.sector.name} {data.sector.login_email ? '✓' : ''}
+                              </option>
+                            )}
+                            {data.cells.sort((a, b) => a.name.localeCompare(b.name)).map(c => (
                               <option key={c.id} value={c.id} className="bg-slate-900">
-                                {c.name} {c.login_email ? 'âœ“' : ''}
+                                {c.name} {c.login_email ? '✓' : ''}
                               </option>
                             ))}
                           </optgroup>
