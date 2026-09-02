@@ -3448,11 +3448,21 @@ function ChurchMembershipSystem() {
                 <p className="text-[10px] text-slate-500">Defina o e-mail e senha para que o líder deste setor possa logar e visualizar todas as suas células.</p>
                 <InputCompact label="E-MAIL DE ACESSO (OPCIONAL)" value={sectorForm.login_email} onChange={val => setSectorForm({ ...sectorForm, login_email: val })} dark={darkMode} type="email" autoCapitalize="off" />
                 <InputCompact label="SENHA DE ACESSO (OPCIONAL)" value={sectorForm.login_password} onChange={val => setSectorForm({ ...sectorForm, login_password: val })} dark={darkMode} type="text" autoCapitalize="off" />
+                
+                {editingSectorId && (
+                  <button type="button" onClick={() => {
+                    const link = `${window.location.origin}${window.location.pathname}${currentBranch ? '?branch=' + currentBranch.toLowerCase() : ''}`;
+                    navigator.clipboard.writeText(link);
+                    alert('Link de acesso copiado!\nO líder de setor deve usar o e-mail e senha configurados acima para entrar.');
+                  }} className="w-full mt-4 bg-emerald-600/10 text-emerald-500 hover:bg-emerald-600 hover:text-white py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2">
+                    <Copy size={16} /> Copiar Link de Acesso
+                  </button>
+                )}
               </div>
             </div>
             <div className="p-6 border-t border-white/5 flex gap-4 shrink-0 bg-inherit rounded-b-2xl">
               <button onClick={() => { setShowSectorForm(false); setEditingSectorId(null); setSectorForm({ name: '', login_email: '', login_password: '' }); }} className="flex-1 py-4 text-slate-500 font-black uppercase text-xs hover:bg-white/5 rounded-xl transition-all">Cancelar</button>
-              <button onClick={addSector} className="flex-1 bg-slate-700 hover:bg-slate-600 text-white py-4 rounded-xl font-black text-sm uppercase italic transition-all shadow-lg active:scale-95">Criar Setor</button>
+              <button onClick={addSector} className="flex-1 bg-slate-700 hover:bg-slate-600 text-white py-4 rounded-xl font-black text-sm uppercase italic transition-all shadow-lg active:scale-95">{editingSectorId ? 'Salvar Setor' : 'Criar Setor'}</button>
             </div>
           </div>
         </div>
