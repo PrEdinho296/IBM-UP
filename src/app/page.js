@@ -683,7 +683,7 @@ function ChurchMembershipSystem() {
     initFetch();
   }, [cellIdParam]);
 
-  const fetchData = async () => {
+  async function fetchData() {
     setLoading(true);
     try {
       const { data: s } = await supabase.from('sectors').select('*').order('name');
