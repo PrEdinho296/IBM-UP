@@ -1055,7 +1055,11 @@ function ChurchMembershipSystem() {
         setShowSectorForm(false);
       }
     } else {
-      const { data } = await supabase.from('sectors').insert([payload]).select();
+      const { data, error } = await supabase.from('sectors').insert([payload]).select();
+      if (error) {
+        alert('Erro ao criar setor no banco de dados: ' + error.message + '\n\n(Verifique se você criou as colunas login_email e login_password no Supabase conforme instruído)');
+        return;
+      }
       if (data) {
         setSectors(prev => [...prev, data[0]]);
         setSectorForm({ name: '', login_email: '', login_password: '' });
