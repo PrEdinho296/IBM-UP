@@ -1313,6 +1313,25 @@ function ChurchMembershipSystem() {
     });
   }, [attendance, timeFilter, activeCell, isLeaderMode, members]);
 
+  const handleEditResumo = (date) => {
+    const dbExisting = reports.filter(rep => rep.date === date);
+    const existing = dbExisting && dbExisting.length > 0 ? dbExisting.find(rep => currentBranch ? (rep.notes || '').includes(`[${currentBranch}]`) : !(rep.notes || '').match(/\[.*?\]/)) : null;
+    let valP = '', valV = '', valK = '';
+    if (existing) {
+      const manhaMatch = existing.notes?.match(/MANHÃ: P:(\d+), V:(\d+), C:(\d+)/i) || existing.notes?.match(/MANHÃ: P:(\d+), V:(\d+), C:(\d+)/);
+      if (manhaMatch) { valP = manhaMatch[1]; valV = manhaMatch[2]; valK = manhaMatch[3]; }
+    }
+    setQuickEntryForm({
+      date: date,
+      type: 'manha',
+      total: valP,
+      visitors: valV,
+      kids: valK,
+      notes: existing ? (existing.notes || '').split('] ').pop()?.replace(`[${currentBranch}] `, '') || '' : ''
+    });
+    setShowQuickEntry(true);
+  };
+
   const saveQuickEntry = async () => {
     if (!quickEntryForm.total) return alert('Informe o total de pessoas.');
 
@@ -1488,29 +1507,31 @@ function ChurchMembershipSystem() {
               <InputCompact label="SENHA" value={authForm.password} onChange={val => setAuthForm({ ...authForm, password: val })} dark={true} type="password" autoCapitalize="off" />
               <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white py-5 rounded-2xl font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-blue-900/20 active:scale-95">Entrar no Painel</button>
               
-              <button 
-                type="button" 
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  // Se tem cellId na URL, usar essa célula diretamente
-                  if (hasCellParam) {
-                    const cell = activeCell || cells.find(c => String(c.id) === String(currentCellId));
-                    if (cell) {
-                      setSelectedCellForConfig(cell);
-                      setActiveCell(cell);
+              {searchParams.get('sectorLogin') !== 'true' && (
+                <button 
+                  type="button" 
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    // Se tem cellId na URL, usar essa célula diretamente
+                    if (hasCellParam) {
+                      const cell = activeCell || cells.find(c => String(c.id) === String(currentCellId));
+                      if (cell) {
+                        setSelectedCellForConfig(cell);
+                        setActiveCell(cell);
+                      }
+                    } else {
+                      setSelectedCellForConfig(null);
                     }
-                  } else {
-                    setSelectedCellForConfig(null);
-                  }
-                  setLeaderConfigForm({ email: '', password: '' });
-                  setShowLeaderConfig(true);
-                }}
-                className="w-full mt-4 border border-emerald-600/30 text-emerald-500 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-emerald-600/10 transition-all flex flex-col items-center gap-1"
-              >
-                <span className="opacity-50 text-[7px]">Líder de Célula</span>
-                PRIMEIRO ACESSO? CADASTRE SUA SENHA
-              </button>
+                    setLeaderConfigForm({ email: '', password: '' });
+                    setShowLeaderConfig(true);
+                  }}
+                  className="w-full mt-4 border border-emerald-600/30 text-emerald-500 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-emerald-600/10 transition-all flex flex-col items-center gap-1"
+                >
+                  <span className="opacity-50 text-[7px]">Líder de Célula</span>
+                  PRIMEIRO ACESSO? CADASTRE SUA SENHA
+                </button>
+              )}
 
               <div className="text-center pt-2">
                 <button 
@@ -1958,7 +1979,7 @@ function ChurchMembershipSystem() {
                         </thead>
                         <tbody className="divide-y divide-white/5">
                           {[...chartData].reverse().slice(0, 5).map((r, i) => (
-                            <tr key={i} className="hover:bg-white/5 transition-all group">
+                            <tr key={i} onClick={() => handleEditResumo(r.date)} className="hover:bg-white/5 transition-all group cursor-pointer" title="Clique para editar as contagens deste culto">
                               <td className="px-6 py-4">
                                 <p className="text-sm font-black italic uppercase tracking-tighter group-hover:text-blue-500 transition-colors">{r.fullDate}</p>
                               </td>
@@ -3455,7 +3476,7 @@ function ChurchMembershipSystem() {
                 
                 {editingSectorId && (
                   <button type="button" onClick={() => {
-                    const link = `${window.location.origin}${window.location.pathname}${currentBranch ? '?branch=' + currentBranch.toLowerCase() : ''}`;
+                    const link = `${window.location.origin}${window.location.pathname}?sectorLogin=true${currentBranch ? '&branch=' + currentBranch.toLowerCase() : ''}`;
                     navigator.clipboard.writeText(link);
                     alert('Link de acesso copiado!\nO líder de setor deve usar o e-mail e senha configurados acima para entrar.');
                   }} className="w-full mt-4 bg-emerald-600/10 text-emerald-500 hover:bg-emerald-600 hover:text-white py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2">
