@@ -508,24 +508,49 @@ function ChurchMembershipSystem() {
     localStorage.removeItem('ibm_up_leader_cell');
     setLeaderCell(null);
     
-    // 1. Tentar Login Administrativo (Pastor)
-    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email: authForm.email,
-      password: authForm.password,
-    });
-
-    if (!authError && authData.session) {
-      setAuthLoading(false);
-      return;
-    }
-
-    // 2. Tentar Login de Setor (Tabela sectors)
     const sectorData = sectors.find(s => 
       s.login_email && authForm.email && 
       s.login_email.toLowerCase() === authForm.email.toLowerCase() && 
       s.login_password === authForm.password
     );
 
+    const isSectorLink = searchParams.get('sectorLogin') === 'true';
+
+    // Se acessou pelo link de setor e as credenciais batem com setor, entra direto!
+    if (sectorData && isSectorLink) {
+      setActiveSector(sectorData);
+      setIsSectorMode(true);
+      setActiveTab('dashboard');
+      localStorage.setItem('ibm_up_sector', JSON.stringify(sectorData));
+      alert(`Bem-vindo, Líder do setor ${sectorData.name}!`);
+      setAuthLoading(false);
+      return;
+    }
+
+    // 1. Tentar Login Administrativo (Pastor / Líder de Célula)
+    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+      email: authForm.email,
+      password: authForm.password,
+    });
+
+    if (!authError && authData.session) {
+      // Se ele também é líder de setor, mas não usou o link de setor, damos a escolha:
+      if (sectorData && !isSectorLink) {
+        const querSetor = window.confirm(`Identificamos que você é Líder do Setor ${sectorData.name} e também possui acesso de Célula.\n\nDeseja acessar o painel do SETOR?\n(Clique em OK para Setor, ou Cancelar para acessar como Pastor/Célula)`);
+        if (querSetor) {
+          setActiveSector(sectorData);
+          setIsSectorMode(true);
+          setActiveTab('dashboard');
+          localStorage.setItem('ibm_up_sector', JSON.stringify(sectorData));
+          setAuthLoading(false);
+          return;
+        }
+      }
+      setAuthLoading(false);
+      return;
+    }
+
+    // 2. Tentar Login de Setor genérico (se falhou no Supabase)
     if (sectorData) {
       setActiveSector(sectorData);
       setIsSectorMode(true);
