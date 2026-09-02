@@ -70,6 +70,7 @@ function ChurchMembershipSystem() {
   
   const sectors = rawSectors
     .filter(s => {
+      if (isSectorMode && activeSector) return s.id === activeSector.id;
       if (currentBranch) return isBranchPrefix(s.name, currentBranch);
       return !branchConfigs.some(b => isBranchPrefix(s.name, b.name));
     })
@@ -77,12 +78,18 @@ function ChurchMembershipSystem() {
     
   const cells = rawCells.filter(c => {
     const sector = rawSectors.find(s => s.id === c.sector_id);
+    if (isSectorMode && activeSector) {
+      if (c.sector_id !== activeSector.id) return false;
+    }
     if (currentBranch) return isBranchPrefix(sector?.name, currentBranch);
     return !branchConfigs.some(b => isBranchPrefix(sector?.name, b.name));
   });
   
   const members = rawMembers.filter(m => {
-    if (!m.cell_id) return !currentBranch;
+    if (!m.cell_id) {
+      if (isSectorMode) return false;
+      return !currentBranch;
+    }
     const cell = cells.find(c => c.id === m.cell_id);
     return !!cell;
   });
@@ -251,10 +258,12 @@ function ChurchMembershipSystem() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [loading, setLoading] = useState(true);
   const [isLeaderMode, setIsLeaderMode] = useState(false);
+  const [isSectorMode, setIsSectorMode] = useState(false);
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [activeCell, setActiveCell] = useState(null);
   const [leaderCell, setLeaderCell] = useState(null);
+  const [activeSector, setActiveSector] = useState(null);
   const [searchingCep, setSearchingCep] = useState(false);
   const [filterCellId, setFilterCellId] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -301,6 +310,7 @@ function ChurchMembershipSystem() {
   const [showCellForm, setShowCellForm] = useState(false);
   const [editingCellId, setEditingCellId] = useState(null);
   const [showSectorForm, setShowSectorForm] = useState(false);
+  const [editingSectorId, setEditingSectorId] = useState(null);
   const [showQuickEntry, setShowQuickEntry] = useState(false);
   const [quickEntryForm, setQuickEntryForm] = useState({
     date: getLocalDate(),
@@ -425,6 +435,15 @@ function ChurchMembershipSystem() {
       if (sundayDates.length > 0) setSelectedSundayDate(sundayDates[sundayDates.length - 1]);
     }
 
+    // Check for sector session in localStorage
+    const savedSector = localStorage.getItem('ibm_up_sector');
+    if (savedSector) {
+      const sector = JSON.parse(savedSector);
+      setActiveSector(sector);
+      setIsSectorMode(true);
+      setActiveTab('dashboard');
+    }
+
     // Inscrição em Tempo Real para Atualizações do Pastor
     const attendanceChannel = supabase
       .channel('schema-db-changes')
@@ -498,7 +517,24 @@ function ChurchMembershipSystem() {
       return;
     }
 
-    // 2. Tentar Login de Líder (Tabela cells)
+    // 2. Tentar Login de Setor (Tabela sectors)
+    const sectorData = sectors.find(s => 
+      s.login_email && authForm.email && 
+      s.login_email.toLowerCase() === authForm.email.toLowerCase() && 
+      s.login_password === authForm.password
+    );
+
+    if (sectorData) {
+      setActiveSector(sectorData);
+      setIsSectorMode(true);
+      setActiveTab('dashboard');
+      localStorage.setItem('ibm_up_sector', JSON.stringify(sectorData));
+      alert(`Bem-vindo, Líder do setor ${sectorData.name}!`);
+      setAuthLoading(false);
+      return;
+    }
+
+    // 3. Tentar Login de Líder (Tabela cells)
     const cellData = cells.find(c => 
       (c.login_email && authForm.email && 
        c.login_email.toLowerCase() === authForm.email.toLowerCase() && 
@@ -539,7 +575,10 @@ function ChurchMembershipSystem() {
     setLeaderCell(null);
     setIsLeaderMode(false);
     setActiveCell(null);
+    setActiveSector(null);
+    setIsSectorMode(false);
     localStorage.removeItem('ibm_up_leader_cell');
+    localStorage.removeItem('ibm_up_sector');
     
     // Redirecionar para a página limpa (sem parâmetros de URL) para evitar entrar no modo líder público
     window.location.href = window.location.origin + window.location.pathname;
@@ -581,7 +620,7 @@ function ChurchMembershipSystem() {
       setIsRecoveringPassword(false);
     }
   };
-  const [sectorForm, setSectorForm] = useState({ name: '' });
+  const [sectorForm, setSectorForm] = useState({ name: '', login_email: '', login_password: '' });
   const [showBranchForm, setShowBranchForm] = useState(false);
   const [branchForm, setBranchForm] = useState({ name: '', pastor_email: '' });
   const [reportForm, setReportForm] = useState({ 
@@ -994,12 +1033,32 @@ function ChurchMembershipSystem() {
 
   const addSector = async () => {
     if (!sectorForm.name) return;
-    const nameToSave = currentBranch ? `[${currentBranch}] ${sectorForm.name}` : sectorForm.name;
-    const { data } = await supabase.from('sectors').insert([{...sectorForm, name: nameToSave}]).select();
-    if (data) {
-      setSectors(prev => [...prev, data[0]]);
-      setSectorForm({ name: '' });
-      setShowSectorForm(false);
+    const nameToSave = currentBranch ? (sectorForm.name.startsWith(`[${currentBranch}]`) ? sectorForm.name : `[${currentBranch}] ${sectorForm.name}`) : sectorForm.name;
+    const payload = { 
+      name: nameToSave, 
+      login_email: sectorForm.login_email || null, 
+      login_password: sectorForm.login_password || null 
+    };
+
+    if (editingSectorId) {
+      const { data, error } = await supabase.from('sectors').update(payload).eq('id', editingSectorId).select();
+      if (error) {
+        alert('Erro ao atualizar setor');
+        return;
+      }
+      if (data) {
+        setSectors(prev => prev.map(s => s.id === editingSectorId ? data[0] : s));
+        setSectorForm({ name: '', login_email: '', login_password: '' });
+        setEditingSectorId(null);
+        setShowSectorForm(false);
+      }
+    } else {
+      const { data } = await supabase.from('sectors').insert([payload]).select();
+      if (data) {
+        setSectors(prev => [...prev, data[0]]);
+        setSectorForm({ name: '', login_email: '', login_password: '' });
+        setShowSectorForm(false);
+      }
     }
   };
 
@@ -1700,7 +1759,7 @@ function ChurchMembershipSystem() {
               <h1 className={`text-base font-black ${t.text} italic uppercase tracking-tighter`}>IBM-UP</h1>
               <div className="flex items-center gap-2">
                 <p className={`${t.subText} text-[8px] font-bold uppercase tracking-widest whitespace-nowrap`}>
-                  {isLeaderMode ? (leaderCell?.isTraineeLogin ? `Treinamento: ${activeCell?.name || ''}` : `Líder: ${activeCell?.name || ''}`) : 'Gestão Estratégica'}
+                  {isLeaderMode ? (leaderCell?.isTraineeLogin ? `Treinamento: ${activeCell?.name || ''}` : `Líder: ${activeCell?.name || ''}`) : (isSectorMode ? `Líder do Setor: ${activeSector?.name || ''}` : 'Gestão Estratégica')}
                 </p>
                 {isLeaderMode && session && (
                   <button 
@@ -3154,7 +3213,14 @@ function ChurchMembershipSystem() {
                 >
                   {cells.filter(c => Number(c.sector_id) === s.id).length} Células
                 </button>
-              </td><td className="px-6 py-4 text-right"><button onClick={() => deleteItem('sectors', s.id)} className={`${darkMode ? 'text-red-500/20' : 'text-red-400'} hover:text-red-600 p-1 transition-all`} title="Excluir Setor"><Trash2 size={16} /></button></td></tr>))}</tbody></table></div></div>)}
+              </td><td className="px-6 py-4 text-right">
+                <button onClick={() => {
+                  setSectorForm({ name: s.name, login_email: s.login_email || '', login_password: s.login_password || '' });
+                  setEditingSectorId(s.id);
+                  setShowSectorForm(true);
+                }} className="text-blue-500 hover:text-blue-600 p-1 transition-all mr-2" title="Editar Setor"><Edit2 size={16} /></button>
+                <button onClick={() => deleteItem('sectors', s.id)} className={`${darkMode ? 'text-red-500/20' : 'text-red-400'} hover:text-red-600 p-1 transition-all`} title="Excluir Setor"><Trash2 size={16} /></button>
+              </td></tr>))}</tbody></table></div></div>)}
           {activeTab === 'attendance-report' && <AttendanceReport members={members} cells={cells} getMemberEngagement={getMemberEngagement} darkMode={darkMode} />}
           {activeTab === 'pastoral-report' && (
             <PastoralReport 
@@ -3368,15 +3434,22 @@ function ChurchMembershipSystem() {
       {showSectorForm && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[100] flex items-center justify-center p-2 sm:p-4 overflow-hidden">
           <div className={`${darkMode ? 'bg-[#0f172a]' : 'bg-white'} w-full max-w-md rounded-2xl border ${t.border} shadow-2xl flex flex-col relative`}>
-            <div className="p-6 border-b border-white/5 flex justify-between items-center shrink-0">
-              <h2 className="text-2xl sm:text-3xl font-black italic uppercase tracking-tighter">Novo Setor</h2>
-              <button onClick={() => setShowSectorForm(false)} className="p-2 text-slate-500 hover:text-white rounded-full transition-all"><X size={24} /></button>
+            <div className="p-6 border-b border-white/5 flex justify-between items-center">
+              <h2 className="text-xl font-black italic uppercase tracking-tighter text-blue-500">{editingSectorId ? 'Editar Setor' : 'Novo Setor'}</h2>
+              <button onClick={() => { setShowSectorForm(false); setEditingSectorId(null); setSectorForm({ name: '', login_email: '', login_password: '' }); }} className="p-2 text-slate-500 hover:text-white rounded-full transition-all"><X size={24} /></button>
             </div>
-            <div className="p-6">
+            <div className="p-6 space-y-4">
               <InputCompact label="NOME DO SETOR" value={sectorForm.name} onChange={val => setSectorForm({ ...sectorForm, name: val })} dark={darkMode} />
+              
+              <div className="pt-4 border-t border-white/5 space-y-4 mt-4">
+                <p className="text-[10px] font-black uppercase tracking-widest text-emerald-500">Acesso do Líder de Setor</p>
+                <p className="text-[10px] text-slate-500">Defina o e-mail e senha para que o líder deste setor possa logar e visualizar todas as suas células.</p>
+                <InputCompact label="E-MAIL DE ACESSO (OPCIONAL)" value={sectorForm.login_email} onChange={val => setSectorForm({ ...sectorForm, login_email: val })} dark={darkMode} type="email" autoCapitalize="off" />
+                <InputCompact label="SENHA DE ACESSO (OPCIONAL)" value={sectorForm.login_password} onChange={val => setSectorForm({ ...sectorForm, login_password: val })} dark={darkMode} type="text" autoCapitalize="off" />
+              </div>
             </div>
             <div className="p-6 border-t border-white/5 flex gap-4 shrink-0 bg-inherit rounded-b-2xl">
-              <button onClick={() => setShowSectorForm(false)} className="flex-1 py-4 text-slate-500 font-black uppercase text-xs hover:bg-white/5 rounded-xl transition-all">Cancelar</button>
+              <button onClick={() => { setShowSectorForm(false); setEditingSectorId(null); setSectorForm({ name: '', login_email: '', login_password: '' }); }} className="flex-1 py-4 text-slate-500 font-black uppercase text-xs hover:bg-white/5 rounded-xl transition-all">Cancelar</button>
               <button onClick={addSector} className="flex-1 bg-slate-700 hover:bg-slate-600 text-white py-4 rounded-xl font-black text-sm uppercase italic transition-all shadow-lg active:scale-95">Criar Setor</button>
             </div>
           </div>
