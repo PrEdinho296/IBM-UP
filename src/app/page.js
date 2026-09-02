@@ -68,38 +68,7 @@ function ChurchMembershipSystem() {
   // Derived state for multi-branch support
   const isBranchPrefix = (str, branchName) => (str || '').includes(`[${branchName}]`);
   
-  const sectors = rawSectors
-    .filter(s => {
-      if (isSectorMode && activeSector) return s.id === activeSector.id;
-      if (currentBranch) return isBranchPrefix(s.name, currentBranch);
-      return !branchConfigs.some(b => isBranchPrefix(s.name, b.name));
-    })
-    .map(s => currentBranch ? { ...s, name: (s.name || '').replace(`[${currentBranch}] `, '').replace(`[${currentBranch}]`, '') } : s);
-    
-  const cells = rawCells.filter(c => {
-    const sector = rawSectors.find(s => s.id === c.sector_id);
-    if (isSectorMode && activeSector) {
-      if (c.sector_id !== activeSector.id) return false;
-    }
-    if (currentBranch) return isBranchPrefix(sector?.name, currentBranch);
-    return !branchConfigs.some(b => isBranchPrefix(sector?.name, b.name));
-  });
-  
-  const members = rawMembers.filter(m => {
-    if (!m.cell_id) {
-      if (isSectorMode) return false;
-      return !currentBranch;
-    }
-    const cell = cells.find(c => c.id === m.cell_id);
-    return !!cell;
-  });
-  
-  const reports = rawReports
-    .filter(r => {
-      if (currentBranch) return isBranchPrefix(r.notes, currentBranch);
-      return !branchConfigs.some(b => isBranchPrefix(r.notes, b.name));
-    })
-    .map(r => currentBranch ? { ...r, notes: (r.notes || '').replace(`[${currentBranch}] `, '').replace(`[${currentBranch}]`, '') } : r);
+  // Derived states moved after state hooks to prevent TDZ ReferenceError
   const [attendance, setAttendance] = useState([]);
   const [selectedMeetingDate, setSelectedMeetingDate] = useState(null);
   const [selectedSundayDate, setSelectedSundayDate] = useState(null);
@@ -273,6 +242,39 @@ function ChurchMembershipSystem() {
   const [memberTypeFilter, setMemberTypeFilter] = useState('membros'); // 'membros', 'todos', 'oficiais', 'visitantes', 'consolidacao'
   const [selectedSectors, setSelectedSectors] = useState([]);
   const [historyRefDate, setHistoryRefDate] = useState(getLocalDate());
+
+  const sectors = rawSectors
+    .filter(s => {
+      if (isSectorMode && activeSector) return s.id === activeSector.id;
+      if (currentBranch) return isBranchPrefix(s.name, currentBranch);
+      return !branchConfigs.some(b => isBranchPrefix(s.name, b.name));
+    })
+    .map(s => currentBranch ? { ...s, name: (s.name || '').replace(`[${currentBranch}] `, '').replace(`[${currentBranch}]`, '') } : s);
+    
+  const cells = rawCells.filter(c => {
+    const sector = rawSectors.find(s => s.id === c.sector_id);
+    if (isSectorMode && activeSector) {
+      if (c.sector_id !== activeSector.id) return false;
+    }
+    if (currentBranch) return isBranchPrefix(sector?.name, currentBranch);
+    return !branchConfigs.some(b => isBranchPrefix(sector?.name, b.name));
+  });
+  
+  const members = rawMembers.filter(m => {
+    if (!m.cell_id) {
+      if (isSectorMode) return false;
+      return !currentBranch;
+    }
+    const cell = cells.find(c => c.id === m.cell_id);
+    return !!cell;
+  });
+  
+  const reports = rawReports
+    .filter(r => {
+      if (currentBranch) return isBranchPrefix(r.notes, currentBranch);
+      return !branchConfigs.some(b => isBranchPrefix(r.notes, b.name));
+    })
+    .map(r => currentBranch ? { ...r, notes: (r.notes || '').replace(`[${currentBranch}] `, '').replace(`[${currentBranch}]`, '') } : r);
 
   // Floating button drag state
   const [fabPos, setFabPos] = useState({ x: 0, y: 0 });
