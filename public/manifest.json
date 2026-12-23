@@ -1,0 +1,17 @@
+{
+  "name": "IBM-UP - Gestão de Células e Membros",
+  "short_name": "IBM-UP",
+  "description": "Gestão Estratégica de Células e Membros",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#020617",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    }
+  ]
+}
