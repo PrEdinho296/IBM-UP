@@ -144,9 +144,19 @@ function ChurchMembershipSystem() {
   const [isInitialized, setIsInitialized] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
 
+  const resolveDayOfWeek = (dayOfWeek) => {
+    const normalized = (dayOfWeek || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .split('-')[0]
+      .trim();
+    const daysMap = { 'domingo': 0, 'segunda': 1, 'terca': 2, 'quarta': 3, 'quinta': 4, 'sexta': 5, 'sabado': 6 };
+    return daysMap[normalized] ?? 3;
+  };
+
   const getMeetingDates = (dayOfWeek, refDate = null) => {
-    const daysMap = { 'domingo': 0, 'segunda': 1, 'terça': 2, 'quarta': 3, 'quinta': 4, 'sexta': 5, 'sábado': 6 };
-    const targetDay = daysMap[dayOfWeek?.toLowerCase()] ?? 3;
+    const targetDay = resolveDayOfWeek(dayOfWeek);
     const datesList = [];    let base = refDate ? new Date(refDate + 'T12:00:00') : new Date();
     if (isNaN(base.getTime())) base = new Date();
     
@@ -171,8 +181,7 @@ function ChurchMembershipSystem() {
   };
 
   const getCurrentMonthMeetingDates = (dayOfWeek, refDate = null) => {
-    const daysMap = { 'domingo': 0, 'segunda': 1, 'terça': 2, 'quarta': 3, 'quinta': 4, 'sexta': 5, 'sábado': 6 };
-    const targetDay = daysMap[dayOfWeek?.toLowerCase()] ?? 3;
+    const targetDay = resolveDayOfWeek(dayOfWeek);
     const datesList = [];    
     let base = refDate ? new Date(refDate + 'T12:00:00') : new Date();
     if (isNaN(base.getTime())) base = new Date();
@@ -1893,6 +1902,24 @@ function ChurchMembershipSystem() {
     </div>
   );
 
+  const closeMobileSidebar = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setSidebarOpen(false);
+    }
+  };
+
+  const navigateTab = (tab) => {
+    setActiveTab(tab);
+    closeMobileSidebar();
+  };
+
+  const exitLeaderMode = () => {
+    setIsLeaderMode(false);
+    setActiveCell(null);
+    setActiveTab('dashboard');
+    closeMobileSidebar();
+  };
+
   return (
     <div className={`flex h-screen ${t.bg} ${t.text} transition-all duration-300 font-sans overflow-hidden relative`}>
       {/* Overlay para mobile quando sidebar aberta */}
@@ -1904,20 +1931,32 @@ function ChurchMembershipSystem() {
       )}
       
       <aside className={`
-        fixed md:relative h-full z-50 transition-all duration-500 ease-in-out border-r ${t.border} ${t.sidebar} flex flex-col overflow-hidden
+        fixed top-0 left-0 inset-y-0 md:relative h-full z-50 transition-all duration-300 ease-in-out border-r ${t.border} ${t.sidebar} flex flex-col overflow-hidden
         ${sidebarOpen ? 'w-64 translate-x-0' : 'w-0 -translate-x-full md:w-20 md:translate-x-0'}
       `}>
-        <div className="p-6 flex items-center gap-3">
-          <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white shadow-lg shrink-0"><Users size={18} /></div>
-          {sidebarOpen && <span className={`font-black text-lg tracking-tighter ${t.text} italic`}>IBM-<span className="text-blue-500 uppercase">UP</span></span>}
+        <div className="p-6 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white shadow-lg shrink-0"><Users size={18} /></div>
+            {sidebarOpen && <span className={`font-black text-lg tracking-tighter ${t.text} italic truncate`}>IBM-<span className="text-blue-500 uppercase">UP</span></span>}
+          </div>
+          {sidebarOpen && (
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-all"
+              aria-label="Fechar menu"
+            >
+              <X size={18} />
+            </button>
+          )}
         </div>
-        <nav className="flex-1 px-3 space-y-1">
+        <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
           {isLeaderMode ? (
             <>
-              <MenuBtn icon={<LayoutDashboard size={18} />} label="Dashboard" active={activeTab === 'leader-dashboard'} onClick={() => setActiveTab('leader-dashboard')} open={sidebarOpen} dark={darkMode} />
-              <MenuBtn icon={<ClipboardList size={18} />} label="Frequência Célula" active={activeTab === 'leader-attendance'} onClick={() => setActiveTab('leader-attendance')} open={sidebarOpen} dark={darkMode} />
-              <MenuBtn icon={<Users size={18} />} label="Membros" active={activeTab === 'leader-members'} onClick={() => setActiveTab('leader-members')} open={sidebarOpen} dark={darkMode} />
-              <MenuBtn icon={<Sun size={18} />} label="Cultos" active={activeTab === 'leader-culto'} onClick={() => setActiveTab('leader-culto')} open={sidebarOpen} dark={darkMode} />
+              <MenuBtn icon={<LayoutDashboard size={18} />} label="Dashboard" active={activeTab === 'leader-dashboard'} onClick={() => navigateTab('leader-dashboard')} open={sidebarOpen} dark={darkMode} />
+              <MenuBtn icon={<ClipboardList size={18} />} label="Frequência Célula" active={activeTab === 'leader-attendance'} onClick={() => navigateTab('leader-attendance')} open={sidebarOpen} dark={darkMode} />
+              <MenuBtn icon={<Users size={18} />} label="Membros" active={activeTab === 'leader-members'} onClick={() => navigateTab('leader-members')} open={sidebarOpen} dark={darkMode} />
+              <MenuBtn icon={<Sun size={18} />} label="Cultos" active={activeTab === 'leader-culto'} onClick={() => navigateTab('leader-culto')} open={sidebarOpen} dark={darkMode} />
                <div className="pt-4 mt-4 border-t border-white/5 space-y-1">
                  <p className="text-[7px] font-black text-slate-500 uppercase px-3 mb-2 tracking-widest">Equipe da Célula</p>
                  <MenuBtn 
@@ -1926,6 +1965,7 @@ function ChurchMembershipSystem() {
                    onClick={() => {
                      const link = `${window.location.origin}${window.location.pathname}?${currentBranch ? 'branch=' + currentBranch.toLowerCase() + '&' : ''}cellId=${activeCell?.id}&role=trainee`;
                      safeCopyToClipboard(link);
+                     closeMobileSidebar();
                      alert('Link de convite para Líder em Treinamento copiado!\nEnvie para o seu auxiliar.');
                    }} 
                    open={sidebarOpen} 
@@ -1941,6 +1981,7 @@ function ChurchMembershipSystem() {
                        name: leaderCell?.isTraineeLogin ? leaderCell?.trainee_leader_name : ''
                      });
                      setShowLeaderConfig(true);
+                     closeMobileSidebar();
                    }} 
                    open={sidebarOpen} 
                    dark={darkMode} 
@@ -1949,14 +1990,14 @@ function ChurchMembershipSystem() {
             </>
           ) : (
             <>
-              <MenuBtn icon={<LayoutDashboard size={18} />} label="Dashboard" active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} open={sidebarOpen} dark={darkMode} />
-              <MenuBtn icon={<ClipboardList size={18} />} label="Relatórios" active={activeTab === 'reports'} onClick={() => setActiveTab('reports')} open={sidebarOpen} dark={darkMode} />
-              <MenuBtn icon={<Users size={18} />} label="Membros" active={activeTab === 'members'} onClick={() => { setActiveTab('members'); setFilterCellId(null); setSearchTerm(''); }} open={sidebarOpen} dark={darkMode} />
-              <MenuBtn icon={<Home size={18} />} label="Células" active={activeTab === 'cells'} onClick={() => setActiveTab('cells')} open={sidebarOpen} dark={darkMode} />
-              <MenuBtn icon={<Sun size={18} />} label="Cultos" active={activeTab === 'cultos' || activeTab === 'leader-culto'} onClick={() => setActiveTab(isLeaderMode ? 'leader-culto' : 'cultos')} open={sidebarOpen} dark={darkMode} />
-              <MenuBtn icon={<Map size={18} />} label="Setores" active={activeTab === 'sectors'} onClick={() => setActiveTab('sectors')} open={sidebarOpen} dark={darkMode} />
-              <MenuBtn icon={<ClipboardList size={18} />} label="Relatório Pastoral" active={activeTab === 'pastoral-report'} onClick={() => setActiveTab('pastoral-report')} open={sidebarOpen} dark={darkMode} />
-              <MenuBtn icon={<Activity size={18} />} label="Relatório Presença" active={activeTab === 'attendance-report'} onClick={() => setActiveTab('attendance-report')} open={sidebarOpen} dark={darkMode} />
+              <MenuBtn icon={<LayoutDashboard size={18} />} label="Dashboard" active={activeTab === 'dashboard'} onClick={() => navigateTab('dashboard')} open={sidebarOpen} dark={darkMode} />
+              <MenuBtn icon={<ClipboardList size={18} />} label="Relatórios" active={activeTab === 'reports'} onClick={() => navigateTab('reports')} open={sidebarOpen} dark={darkMode} />
+              <MenuBtn icon={<Users size={18} />} label="Membros" active={activeTab === 'members'} onClick={() => { setFilterCellId(null); setSearchTerm(''); navigateTab('members'); }} open={sidebarOpen} dark={darkMode} />
+              <MenuBtn icon={<Home size={18} />} label="Células" active={activeTab === 'cells'} onClick={() => navigateTab('cells')} open={sidebarOpen} dark={darkMode} />
+              <MenuBtn icon={<Sun size={18} />} label="Cultos" active={activeTab === 'cultos' || activeTab === 'leader-culto'} onClick={() => navigateTab(isLeaderMode ? 'leader-culto' : 'cultos')} open={sidebarOpen} dark={darkMode} />
+              <MenuBtn icon={<Map size={18} />} label="Setores" active={activeTab === 'sectors'} onClick={() => navigateTab('sectors')} open={sidebarOpen} dark={darkMode} />
+              <MenuBtn icon={<ClipboardList size={18} />} label="Relatório Pastoral" active={activeTab === 'pastoral-report'} onClick={() => navigateTab('pastoral-report')} open={sidebarOpen} dark={darkMode} />
+              <MenuBtn icon={<Activity size={18} />} label="Relatório Presença" active={activeTab === 'attendance-report'} onClick={() => navigateTab('attendance-report')} open={sidebarOpen} dark={darkMode} />
               
               <div className="pt-4 mt-4 border-t border-white/5 space-y-1">
                 <p className="text-[7px] font-black text-slate-500 uppercase px-3 mb-2 tracking-widest">Filtros Globais</p>
@@ -1986,15 +2027,16 @@ function ChurchMembershipSystem() {
                 )}
                 {!isBranchPastor && !isLeaderMode && (
                   <div className="pt-2">
-                    <MenuBtn icon={<Edit2 size={18} />} label="Configurar Filiais" active={activeTab === 'branch-configs'} onClick={() => setActiveTab('branch-configs')} open={sidebarOpen} dark={darkMode} />
+                    <MenuBtn icon={<Edit2 size={18} />} label="Configurar Filiais" active={activeTab === 'branch-configs'} onClick={() => navigateTab('branch-configs')} open={sidebarOpen} dark={darkMode} />
                   </div>
                 )}
               </div>
             </>
           )}
         </nav>
-        <div className={`p-4 border-t ${t.border} space-y-2`}>
+        <div className={`p-4 border-t ${t.border} space-y-2 shrink-0`}>
            <button 
+             type="button"
              onClick={() => setDarkMode(!darkMode)} 
              className={`w-full flex items-center gap-3 p-3 text-[10px] ${darkMode ? 'text-amber-400 hover:bg-amber-400/10' : 'text-slate-500 hover:bg-slate-500/10'} rounded-xl transition-all font-black uppercase tracking-widest mb-1`}
            >
@@ -2002,11 +2044,11 @@ function ChurchMembershipSystem() {
              {sidebarOpen && (darkMode ? 'Modo Claro' : 'Modo Escuro')}
            </button>
 
-           {isLeaderMode && (
-             <button onClick={() => window.location.href = currentBranch ? '/?branch=' + currentBranch.toLowerCase() : '/'} className="w-full flex items-center gap-3 p-3 text-[10px] text-blue-500 hover:bg-blue-500/10 rounded-xl transition-all font-black uppercase tracking-widest mb-1"><LayoutDashboard size={16}/> {sidebarOpen && 'Painel Geral'}</button>
+           {isLeaderMode && (session || isSectorMode) && (
+             <button type="button" onClick={exitLeaderMode} className="w-full flex items-center gap-3 p-3 text-[10px] text-blue-500 hover:bg-blue-500/10 rounded-xl transition-all font-black uppercase tracking-widest mb-1"><LayoutDashboard size={16}/> {sidebarOpen && 'Painel Geral'}</button>
            )}
 
-           <button onClick={handleLogout} className="w-full flex items-center gap-3 p-3 text-[10px] text-red-500/70 hover:text-red-500 hover:bg-red-400/5 rounded-xl transition-all font-black uppercase tracking-widest"><Power size={16}/> {sidebarOpen && 'Encerrar Sessão'}</button>
+           <button type="button" onClick={handleLogout} className="w-full flex items-center gap-3 p-3 text-[10px] text-red-500/70 hover:text-red-500 hover:bg-red-400/5 rounded-xl transition-all font-black uppercase tracking-widest"><Power size={16}/> {sidebarOpen && 'Encerrar Sessão'}</button>
            {sidebarOpen && (
               <div className="pt-2 px-3">
                 <p className="text-[7px] font-bold text-slate-600 uppercase tracking-widest text-center">IBM-UP v2026.05.11.0317</p>
@@ -2016,18 +2058,19 @@ function ChurchMembershipSystem() {
       </aside>
 
       <main className="flex-1 overflow-auto flex flex-col relative">
-        <header className={`sticky top-0 z-40 ${t.bg}/80 backdrop-blur-md border-b ${t.border} px-6 py-3 flex justify-between items-center shrink-0`}>
-          <div className="flex items-center gap-2 sm:gap-4">
-            <button onClick={() => setSidebarOpen(!sidebarOpen)} className={`p-2 border rounded-lg ${t.subText} hover:text-white transition-all`}><Menu size={18} /></button>
+        <header className={`sticky top-0 z-40 ${t.bg}/80 backdrop-blur-md border-b ${t.border} px-4 sm:px-6 py-3 flex justify-between items-center shrink-0`}>
+          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+            <button type="button" onClick={(e) => { e.stopPropagation(); setSidebarOpen(!sidebarOpen); }} className={`p-2 border rounded-lg ${t.subText} hover:text-white transition-all shrink-0`} aria-label="Abrir menu"><Menu size={18} /></button>
             <div className="hidden sm:block">
               <h1 className={`text-base font-black ${t.text} italic uppercase tracking-tighter`}>IBM-UP</h1>
               <div className="flex items-center gap-2">
                 <p className={`${t.subText} text-[8px] font-bold uppercase tracking-widest whitespace-nowrap`}>
                   {isLeaderMode ? (leaderCell?.isTraineeLogin ? `Treinamento: ${activeCell?.name || ''}` : `Líder: ${activeCell?.name || ''}`) : (isSectorMode ? `Líder do Setor: ${activeSector?.name || ''}` : 'Gestão Estratégica')}
                 </p>
-                {isLeaderMode && session && (
+                {isLeaderMode && (session || isSectorMode) && (
                   <button 
-                    onClick={() => window.location.href = currentBranch ? '/?branch=' + currentBranch.toLowerCase() : '/'} 
+                    type="button"
+                    onClick={exitLeaderMode} 
                     className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-full font-black text-[8px] uppercase italic tracking-tighter transition-all shadow-lg shadow-blue-600/40"
                   >
                     <ArrowLeft size={12} />
@@ -2037,12 +2080,14 @@ function ChurchMembershipSystem() {
               </div>
             </div>
             {/* Título Mobile */}
-            <div className="sm:hidden">
-              <h1 className={`text-sm font-black ${t.text} italic uppercase tracking-tighter`}>IBM-UP</h1>
+            <div className="sm:hidden min-w-0">
+              <h1 className={`text-sm font-black ${t.text} italic uppercase tracking-tighter truncate`}>
+                {isLeaderMode && activeCell ? activeCell.name : 'IBM-UP'}
+              </h1>
             </div>
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <button onClick={() => setShowVisitorModal(true)} className="bg-blue-600 hover:bg-blue-500 text-white p-2 sm:px-4 sm:py-2 rounded-xl font-black text-[10px] uppercase italic tracking-widest flex items-center gap-2 transition-all shadow-lg shadow-blue-600/20">
+            <button type="button" onClick={() => setShowVisitorModal(true)} className="bg-blue-600 hover:bg-blue-500 text-white p-2 sm:px-4 sm:py-2 rounded-xl font-black text-[10px] uppercase italic tracking-widest flex items-center gap-2 transition-all shadow-lg shadow-blue-600/20">
               <Users size={14}/> <span className="hidden xs:inline">+ VISITANTE</span>
             </button>
             <div className="flex items-center gap-1.5 bg-emerald-500/10 px-3 py-1.5 rounded-full border border-emerald-500/20 mr-2">
@@ -2051,6 +2096,7 @@ function ChurchMembershipSystem() {
             </div>
             {pendingAttendance.length > 0 && (
               <button 
+                type="button"
                 onClick={saveHistoryAttendance}
                 disabled={isSavingAttendance}
                 className="bg-red-600 hover:bg-red-500 text-white px-4 py-2 rounded-xl font-black text-[10px] uppercase italic tracking-widest flex items-center gap-2 transition-all shadow-lg shadow-red-600/40 animate-bounce"
@@ -2059,16 +2105,59 @@ function ChurchMembershipSystem() {
                 SALVAR {pendingAttendance.length}
               </button>
             )}
-            <button onClick={() => setDarkMode(!darkMode)} className={`p-2 ${darkMode ? 'text-amber-400' : 'text-slate-500'} hover:scale-110 transition-all rounded-lg ml-2`} title={darkMode ? "Ativar Modo Claro" : "Ativar Modo Escuro"}>
+            <button type="button" onClick={() => setDarkMode(!darkMode)} className={`p-2 ${darkMode ? 'text-amber-400' : 'text-slate-500'} hover:scale-110 transition-all rounded-lg ml-2`} title={darkMode ? "Ativar Modo Claro" : "Ativar Modo Escuro"}>
               {darkMode ? <Sun size={18} /> : <Moon size={18} />}
             </button>
-            <button onClick={() => setIsChangingPassword(true)} className={`p-2 ${darkMode ? 'text-slate-500 hover:text-blue-500' : 'text-slate-400 hover:text-blue-600'} transition-all rounded-lg ml-2`} title="Mudar Senha">
+            <button type="button" onClick={() => setIsChangingPassword(true)} className={`p-2 ${darkMode ? 'text-slate-500 hover:text-blue-500' : 'text-slate-400 hover:text-blue-600'} transition-all rounded-lg ml-2`} title="Mudar Senha">
               <ShieldCheck size={18} />
             </button>
           </div>
         </header>
 
-        <div className="p-6 md:p-10 space-y-6 md:space-y-10 animate-in fade-in duration-500 max-w-[1600px] mx-auto w-full">
+        {/* Barra de navegação rápida dentro da célula (garante acesso em 1 toque para Presença/Falta no celular) */}
+        {isLeaderMode && activeCell && (
+          <div className={`border-b ${t.border} ${t.sidebar} px-4 sm:px-6 py-2.5 flex items-center gap-2 overflow-x-auto shrink-0`}>
+            <button
+              type="button"
+              onClick={() => navigateTab('leader-attendance')}
+              className={`px-3.5 py-2 rounded-xl font-black text-[10px] uppercase tracking-wider whitespace-nowrap flex items-center gap-1.5 transition-all shrink-0 ${activeTab === 'leader-attendance' ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/20' : 'bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20'}`}
+            >
+              <ClipboardList size={14} /> Presença / Falta
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTab('leader-members')}
+              className={`px-3.5 py-2 rounded-xl font-black text-[10px] uppercase tracking-wider whitespace-nowrap flex items-center gap-1.5 transition-all shrink-0 ${activeTab === 'leader-members' ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20' : 'bg-white/5 text-slate-400 hover:text-white'}`}
+            >
+              <Users size={14} /> Membros
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTab('leader-dashboard')}
+              className={`px-3.5 py-2 rounded-xl font-black text-[10px] uppercase tracking-wider whitespace-nowrap flex items-center gap-1.5 transition-all shrink-0 ${activeTab === 'leader-dashboard' ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20' : 'bg-white/5 text-slate-400 hover:text-white'}`}
+            >
+              <LayoutDashboard size={14} /> Dashboard
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTab('leader-culto')}
+              className={`px-3.5 py-2 rounded-xl font-black text-[10px] uppercase tracking-wider whitespace-nowrap flex items-center gap-1.5 transition-all shrink-0 ${activeTab === 'leader-culto' ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20' : 'bg-white/5 text-slate-400 hover:text-white'}`}
+            >
+              <Sun size={14} /> Cultos
+            </button>
+            {(session || isSectorMode) && (
+              <button
+                type="button"
+                onClick={exitLeaderMode}
+                className="sm:hidden ml-auto px-3 py-2 rounded-xl font-black text-[10px] uppercase tracking-wider whitespace-nowrap flex items-center gap-1 bg-slate-800 text-slate-300 shrink-0"
+              >
+                <ArrowLeft size={12} /> Voltar
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="p-4 sm:p-6 md:p-10 space-y-6 md:space-y-10 animate-in fade-in duration-500 max-w-[1600px] mx-auto w-full">
           {activeTab === 'branch-configs' && !isBranchPastor && (
             <div className="space-y-8">
               <header className="flex justify-between items-center">
@@ -2637,11 +2726,11 @@ function ChurchMembershipSystem() {
 
           {(activeTab === 'members' || activeTab === 'leader-members') && (
             <div className="space-y-6">
-              <header className="flex justify-between items-center">
-                <div className="flex items-center gap-3">
+              <header className="flex flex-wrap justify-between items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <h2 className="text-2xl font-black italic uppercase tracking-tighter">Membros</h2>
                   {isLeaderMode && activeCell && (
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
                       <div className="flex items-center gap-2 bg-blue-600/10 border border-blue-500/20 px-3 py-1.5 rounded-xl">
                         <span className="text-[7px] font-black uppercase text-blue-500/50">Célula</span>
                         <input 
@@ -2663,7 +2752,14 @@ function ChurchMembershipSystem() {
                     </div>
                   )}
                 </div>
-                {isLeaderMode && <button onClick={() => setShowMemberForm(true)} className="bg-blue-600 text-white px-6 py-3 rounded-xl font-black text-xs shadow-lg">+ NOVO MEMBRO</button>}
+                {isLeaderMode && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => navigateTab('leader-attendance')} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-3 rounded-xl font-black text-xs shadow-lg flex items-center gap-1.5">
+                      <ClipboardList size={14} /> PRESENÇA / FALTA
+                    </button>
+                    <button type="button" onClick={() => setShowMemberForm(true)} className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-3 rounded-xl font-black text-xs shadow-lg">+ NOVO MEMBRO</button>
+                  </div>
+                )}
               </header>
               <div className="flex bg-white/5 p-1 rounded-xl border border-white/5 self-start mb-6 inline-flex flex-wrap gap-1">
                 {['membros', 'oficiais', 'visitantes', 'consolidacao', 'todos'].map(f => (
@@ -4059,7 +4155,7 @@ function StatCard({ label, value, icon, color, dark, highlight, onClick }) {
 
 function MenuBtn({ icon, label, active, onClick, open, dark }) {
   return (
-    <button onClick={onClick} className={`w-full flex items-center gap-3 p-3 rounded-xl transition-all ${active ? 'bg-blue-600 text-white shadow-lg' : `${dark ? 'text-slate-400 hover:text-white hover:bg-white/5' : 'text-slate-400 hover:text-slate-900 hover:bg-slate-50'}`}`}>
+    <button type="button" onClick={onClick} className={`w-full flex items-center gap-3 p-3 rounded-xl transition-all ${active ? 'bg-blue-600 text-white shadow-lg' : `${dark ? 'text-slate-400 hover:text-white hover:bg-white/5' : 'text-slate-400 hover:text-slate-900 hover:bg-slate-50'}`}`}>
       <div className={`${active ? 'scale-110' : ''}`}>{icon}</div> {open && <span className="font-bold tracking-tight italic uppercase text-[10px]">{label}</span>}
     </button>
   );
