@@ -12,6 +12,71 @@ const getLocalDate = () => {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 };
 
+const safeStorageGet = (key) => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(key);
+    }
+  } catch (e) {
+    console.warn('localStorage indisponível:', e);
+  }
+  return null;
+};
+
+const safeStorageSet = (key, value) => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(key, value);
+    }
+  } catch (e) {
+    console.warn('Erro ao salvar no localStorage:', e);
+  }
+};
+
+const safeStorageRemove = (key) => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(key);
+    }
+  } catch (e) {
+    console.warn('Erro ao remover do localStorage:', e);
+  }
+};
+
+const safeJsonParse = (str) => {
+  if (!str) return null;
+  try {
+    return JSON.parse(str);
+  } catch (e) {
+    console.warn('JSON inválido no armazenamento local:', e);
+    return null;
+  }
+};
+
+const safeCopyToClipboard = (text) => {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+      return;
+    }
+  } catch {
+    // Fallback abaixo
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    document.execCommand('copy');
+    document.body.removeChild(textarea);
+  } catch (e) {
+    console.warn('Não foi possível copiar texto:', e);
+  }
+};
+
 function ChurchAppWrapper() {
   return (
     <Suspense fallback={<div className="min-h-screen bg-[#020617] flex items-center justify-center text-white italic font-bold text-xl animate-pulse">IBM-UP...</div>}>
@@ -31,16 +96,20 @@ function ChurchMembershipSystem() {
     setCurrentBranch(branchParam ? branchParam.toUpperCase() : null);
   }, [searchParams]);
 
-  const [darkMode, setDarkMode] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('ibm_up_dark_mode');
-      return saved === null ? true : saved === 'true';
-    }
-    return true;
-  });
+  const [darkMode, setDarkMode] = useState(true);
+  const darkModeHydratedRef = useRef(false);
 
   useEffect(() => {
-    localStorage.setItem('ibm_up_dark_mode', darkMode);
+    const saved = safeStorageGet('ibm_up_dark_mode');
+    if (saved !== null) {
+      setDarkMode(saved === 'true');
+    }
+    darkModeHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!darkModeHydratedRef.current) return;
+    safeStorageSet('ibm_up_dark_mode', String(darkMode));
   }, [darkMode]);
 
   useEffect(() => {
@@ -284,7 +353,13 @@ function ChurchMembershipSystem() {
   const onPointerDownFab = (e) => {
     dragStart.current = { x: e.clientX, y: e.clientY, posX: fabPos.x, posY: fabPos.y, dragged: false };
     setIsDraggingFab(true);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      if (e.currentTarget?.setPointerCapture) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignora erro de pointer capture em navegadores touch antigos
+    }
   };
   const onPointerMoveFab = (e) => {
     if (isDraggingFab) {
@@ -296,7 +371,13 @@ function ChurchMembershipSystem() {
   };
   const onPointerUpFab = (e) => {
     setIsDraggingFab(false);
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    try {
+      if (e.currentTarget?.releasePointerCapture) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignora erro de releasePointerCapture
+    }
   };
   const onClickFab = (e) => {
     if (dragStart.current.dragged) {
@@ -412,71 +493,115 @@ function ChurchMembershipSystem() {
   }, [isBranchPastor, currentBranch, currentBranchPastor]);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setAuthLoading(false);
-    });
+    let isMounted = true;
+    // Garante que a tela "IBM-UP..." nunca fique travada se o getSession demorar ou falhar no celular
+    const authTimeout = setTimeout(() => {
+      if (isMounted) setAuthLoading(false);
+    }, 6000);
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-    });
+    try {
+      supabase.auth
+        .getSession()
+        .then((res) => {
+          if (!isMounted) return;
+          setSession(res?.data?.session ?? null);
+        })
+        .catch((err) => {
+          console.error('Erro ao recuperar sessão:', err);
+        })
+        .finally(() => {
+          clearTimeout(authTimeout);
+          if (isMounted) setAuthLoading(false);
+        });
+    } catch (err) {
+      console.error('Erro síncrono ao iniciar sessão:', err);
+      clearTimeout(authTimeout);
+      if (isMounted) setAuthLoading(false);
+    }
 
-    // Check for leader session in localStorage
-    const savedLeader = localStorage.getItem('ibm_up_leader_cell');
+    let authSubscription = null;
+    try {
+      const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+        if (isMounted) setSession(session);
+      });
+      authSubscription = data?.subscription || null;
+    } catch (err) {
+      console.error('Erro ao registrar listener de autenticação:', err);
+    }
+
+    // Check for leader session in localStorage (com proteção contra JSON corrompido ou bloqueio)
+    const savedLeader = safeStorageGet('ibm_up_leader_cell');
     if (savedLeader) {
-      const cell = JSON.parse(savedLeader);
-      setLeaderCell(cell);
-      setActiveCell(cell);
-      setIsLeaderMode(true);
-      setActiveTab('leader-members');
-      
-      const dates = getMeetingDates(cell.day_of_week);
-      if (dates.length > 0) setSelectedMeetingDate(dates[dates.length - 1]);
-      
-      const sundayDates = getMeetingDates('domingo');
-      if (sundayDates.length > 0) setSelectedSundayDate(sundayDates[sundayDates.length - 1]);
+      const cell = safeJsonParse(savedLeader);
+      if (cell && cell.id) {
+        setLeaderCell(cell);
+        setActiveCell(cell);
+        setIsLeaderMode(true);
+        setActiveTab('leader-members');
+        
+        const dates = getMeetingDates(cell.day_of_week);
+        if (dates.length > 0) setSelectedMeetingDate(dates[dates.length - 1]);
+        
+        const sundayDates = getMeetingDates('domingo');
+        if (sundayDates.length > 0) setSelectedSundayDate(sundayDates[sundayDates.length - 1]);
+      } else {
+        safeStorageRemove('ibm_up_leader_cell');
+      }
     }
 
-    // Check for sector session in localStorage
-    const savedSector = localStorage.getItem('ibm_up_sector');
+    // Check for sector session in localStorage (com proteção contra JSON corrompido ou bloqueio)
+    const savedSector = safeStorageGet('ibm_up_sector');
     if (savedSector) {
-      const sector = JSON.parse(savedSector);
-      setActiveSector(sector);
-      setIsSectorMode(true);
-      setActiveTab('dashboard');
+      const sector = safeJsonParse(savedSector);
+      if (sector && sector.id) {
+        setActiveSector(sector);
+        setIsSectorMode(true);
+        setActiveTab('dashboard');
+      } else {
+        safeStorageRemove('ibm_up_sector');
+      }
     }
 
-    // Inscrição em Tempo Real para Atualizações do Pastor
-    const attendanceChannel = supabase
-      .channel('schema-db-changes')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'cell_attendance' },
-        (payload) => {
-          console.log('Real-time Attendance:', payload);
-          // Atualizar apenas o item alterado ou recarregar tudo
-          if (payload.eventType === 'INSERT') {
-            setAttendance(prev => [...prev, payload.new]);
-          } else if (payload.eventType === 'UPDATE') {
-            setAttendance(prev => prev.map(a => a.id === payload.new.id ? payload.new : a));
-          } else if (payload.eventType === 'DELETE') {
-            setAttendance(prev => prev.filter(a => a.id !== payload.old.id));
-          }
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'reports' },
-        (payload) => {
-          console.log('Real-time Reports:', payload);
-          fetchReports(); // Recarrega os relatórios consolidados
-        }
-      )
-      .subscribe();
+    // Inscrição em Tempo Real para Atualizações do Pastor (protegida para WebViews sem WebSocket)
+    let attendanceChannel = null;
+    try {
+      if (typeof WebSocket !== 'undefined') {
+        attendanceChannel = supabase
+          .channel('schema-db-changes')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'cell_attendance' },
+            (payload) => {
+              console.log('Real-time Attendance:', payload);
+              // Atualizar apenas o item alterado ou recarregar tudo
+              if (payload.eventType === 'INSERT') {
+                setAttendance(prev => [...prev, payload.new]);
+              } else if (payload.eventType === 'UPDATE') {
+                setAttendance(prev => prev.map(a => a.id === payload.new.id ? payload.new : a));
+              } else if (payload.eventType === 'DELETE') {
+                setAttendance(prev => prev.filter(a => a.id !== payload.old.id));
+              }
+            }
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'reports' },
+            (payload) => {
+              console.log('Real-time Reports:', payload);
+              fetchReports(); // Recarrega os relatórios consolidados
+            }
+          )
+          .subscribe();
+      }
+    } catch (err) {
+      console.warn('Realtime indisponível neste navegador:', err);
+    }
 
     return () => {
-      subscription.unsubscribe();
-      supabase.removeChannel(attendanceChannel);
+      isMounted = false;
+      clearTimeout(authTimeout);
+      try { authSubscription?.unsubscribe(); } catch {}
+      try { if (attendanceChannel) supabase.removeChannel(attendanceChannel); } catch {}
     };
   }, []);
 
@@ -503,109 +628,118 @@ function ChurchMembershipSystem() {
     e.preventDefault();
     setAuthLoading(true);
     
-    // Garantir que começamos do zero (limpa qualquer rastro de login anterior)
-    await supabase.auth.signOut();
-    localStorage.removeItem('ibm_up_leader_cell');
-    setLeaderCell(null);
-    
-    const sectorData = sectors.find(s => 
-      s.login_email && authForm.email && 
-      s.login_email.toLowerCase() === authForm.email.toLowerCase() && 
-      s.login_password === authForm.password
-    );
-
-    const isSectorLink = searchParams.get('sectorLogin') === 'true';
-
-    // Se acessou pelo link de setor e as credenciais batem com setor, entra direto!
-    if (sectorData && isSectorLink) {
-      setActiveSector(sectorData);
-      setIsSectorMode(true);
-      setActiveTab('dashboard');
-      localStorage.setItem('ibm_up_sector', JSON.stringify(sectorData));
-      alert(`Bem-vindo, Líder do setor ${sectorData.name}!`);
-      setAuthLoading(false);
-      return;
-    }
-
-    // 1. Tentar Login Administrativo (Pastor / Líder de Célula)
-    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email: authForm.email,
-      password: authForm.password,
-    });
-
-    if (!authError && authData.session) {
-      // Se ele também é líder de setor, mas não usou o link de setor, damos a escolha:
-      if (sectorData && !isSectorLink) {
-        const querSetor = window.confirm(`Identificamos que você é Líder do Setor ${sectorData.name} e também possui acesso de Célula.\n\nDeseja acessar o painel do SETOR?\n(Clique em OK para Setor, ou Cancelar para acessar como Pastor/Célula)`);
-        if (querSetor) {
-          setActiveSector(sectorData);
-          setIsSectorMode(true);
-          setActiveTab('dashboard');
-          localStorage.setItem('ibm_up_sector', JSON.stringify(sectorData));
-          setAuthLoading(false);
-          return;
-        }
+    try {
+      // Garantir que começamos do zero (limpa qualquer rastro de login anterior)
+      try {
+        await supabase.auth.signOut();
+      } catch (signOutErr) {
+        console.warn('Aviso ao limpar sessão anterior:', signOutErr);
       }
+      safeStorageRemove('ibm_up_leader_cell');
+      setLeaderCell(null);
+      
+      const sectorData = sectors.find(s => 
+        s.login_email && authForm.email && 
+        s.login_email.toLowerCase() === authForm.email.toLowerCase() && 
+        s.login_password === authForm.password
+      );
+
+      const isSectorLink = searchParams.get('sectorLogin') === 'true';
+
+      // Se acessou pelo link de setor e as credenciais batem com setor, entra direto!
+      if (sectorData && isSectorLink) {
+        setActiveSector(sectorData);
+        setIsSectorMode(true);
+        setActiveTab('dashboard');
+        safeStorageSet('ibm_up_sector', JSON.stringify(sectorData));
+        alert(`Bem-vindo, Líder do setor ${sectorData.name}!`);
+        return;
+      }
+
+      // 1. Tentar Login Administrativo (Pastor / Líder de Célula)
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+        email: authForm.email,
+        password: authForm.password,
+      });
+
+      if (!authError && authData?.session) {
+        // Se ele também é líder de setor, mas não usou o link de setor, damos a escolha:
+        if (sectorData && !isSectorLink) {
+          const querSetor = window.confirm(`Identificamos que você é Líder do Setor ${sectorData.name} e também possui acesso de Célula.\n\nDeseja acessar o painel do SETOR?\n(Clique em OK para Setor, ou Cancelar para acessar como Pastor/Célula)`);
+          if (querSetor) {
+            setActiveSector(sectorData);
+            setIsSectorMode(true);
+            setActiveTab('dashboard');
+            safeStorageSet('ibm_up_sector', JSON.stringify(sectorData));
+            return;
+          }
+        }
+        return;
+      }
+
+      // 2. Tentar Login de Setor genérico (se falhou no Supabase)
+      if (sectorData) {
+        setActiveSector(sectorData);
+        setIsSectorMode(true);
+        setActiveTab('dashboard');
+        safeStorageSet('ibm_up_sector', JSON.stringify(sectorData));
+        alert(`Bem-vindo, Líder do setor ${sectorData.name}!`);
+        return;
+      }
+
+      // 3. Tentar Login de Líder (Tabela cells)
+      const cellData = cells.find(c => 
+        (c.login_email && authForm.email && 
+         c.login_email.toLowerCase() === authForm.email.toLowerCase() && 
+         c.login_password === authForm.password) ||
+        (c.trainee_login_email && authForm.email && 
+         c.trainee_login_email.toLowerCase() === authForm.email.toLowerCase() && 
+         c.trainee_login_password === authForm.password)
+      );
+
+      if (cellData) {
+        const isTrainee = cellData.trainee_login_email && authForm.email && 
+                         cellData.trainee_login_email.toLowerCase() === authForm.email.toLowerCase();
+        
+        const leaderData = { ...cellData, isTraineeLogin: isTrainee };
+        setLeaderCell(leaderData);
+        setActiveCell(leaderData);
+        setIsLeaderMode(true);
+        setActiveTab('leader-members');
+        safeStorageSet('ibm_up_leader_cell', JSON.stringify(leaderData));
+        
+        const dates = getMeetingDates(cellData.day_of_week);
+        if (dates.length > 0) setSelectedMeetingDate(dates[dates.length - 1]);
+        
+        const sundayDates = getMeetingDates('domingo');
+        if (sundayDates.length > 0) setSelectedSundayDate(sundayDates[sundayDates.length - 1]);
+        
+        alert(`Bem-vindo, ${isTrainee ? 'Líder em Treinamento' : 'Líder'} da célula ${cellData.name}!`);
+      } else {
+        alert('Credenciais inválidas. Verifique o e-mail e senha.');
+      }
+    } catch (err) {
+      console.error('Erro ao realizar login:', err);
+      alert('Erro de conexão ao tentar entrar. Verifique sua internet e tente novamente.');
+    } finally {
       setAuthLoading(false);
-      return;
     }
-
-    // 2. Tentar Login de Setor genérico (se falhou no Supabase)
-    if (sectorData) {
-      setActiveSector(sectorData);
-      setIsSectorMode(true);
-      setActiveTab('dashboard');
-      localStorage.setItem('ibm_up_sector', JSON.stringify(sectorData));
-      alert(`Bem-vindo, Líder do setor ${sectorData.name}!`);
-      setAuthLoading(false);
-      return;
-    }
-
-    // 3. Tentar Login de Líder (Tabela cells)
-    const cellData = cells.find(c => 
-      (c.login_email && authForm.email && 
-       c.login_email.toLowerCase() === authForm.email.toLowerCase() && 
-       c.login_password === authForm.password) ||
-      (c.trainee_login_email && authForm.email && 
-       c.trainee_login_email.toLowerCase() === authForm.email.toLowerCase() && 
-       c.trainee_login_password === authForm.password)
-    );
-
-    if (cellData) {
-      const isTrainee = cellData.trainee_login_email && authForm.email && 
-                       cellData.trainee_login_email.toLowerCase() === authForm.email.toLowerCase();
-      
-      const leaderData = { ...cellData, isTraineeLogin: isTrainee };
-      setLeaderCell(leaderData);
-      setActiveCell(leaderData);
-      setIsLeaderMode(true);
-      setActiveTab('leader-members');
-      localStorage.setItem('ibm_up_leader_cell', JSON.stringify(leaderData));
-      
-      const dates = getMeetingDates(cellData.day_of_week);
-      if (dates.length > 0) setSelectedMeetingDate(dates[dates.length - 1]);
-      
-      const sundayDates = getMeetingDates('domingo');
-      if (sundayDates.length > 0) setSelectedSundayDate(sundayDates[sundayDates.length - 1]);
-      
-      alert(`Bem-vindo, ${isTrainee ? 'Líder em Treinamento' : 'Líder'} da célula ${cellData.name}!`);
-    } else {
-      alert('Credenciais inválidas. Verifique o e-mail e senha.');
-    }
-    
-    setAuthLoading(false);
   };
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    try {
+      await supabase.auth.signOut();
+    } catch (err) {
+      console.warn('Erro ao encerrar sessão no Supabase:', err);
+    }
     setSession(null);
     setLeaderCell(null);
     setIsLeaderMode(false);
     setActiveCell(null);
     setActiveSector(null);
     setIsSectorMode(false);
-    localStorage.removeItem('ibm_up_leader_cell');
-    localStorage.removeItem('ibm_up_sector');
+    safeStorageRemove('ibm_up_leader_cell');
+    safeStorageRemove('ibm_up_sector');
     
     // Redirecionar para a página limpa (sem parâmetros de URL) para evitar entrar no modo líder público
     window.location.href = window.location.origin + window.location.pathname;
@@ -658,67 +792,108 @@ function ChurchMembershipSystem() {
   });
 
   useEffect(() => {
+    let isMounted = true;
+    // Failsafe para garantir que o aplicativo nunca fique preso na tela inicial "IBM-UP..."
+    const initTimeout = setTimeout(() => {
+      if (isMounted) setIsInitialized(true);
+    }, 10000);
+
     const initFetch = async () => {
-      // Detectar modo de recuperação
-      const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.get('mode') === 'reset' || window.location.hash.includes('type=recovery')) {
-        setShowResetForm(true);
-      }
+      try {
+        // Detectar modo de recuperação
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.get('mode') === 'reset' || window.location.hash.includes('type=recovery')) {
+          setShowResetForm(true);
+        }
 
-      const cellId = urlParams.get('cellId') || cellIdParam;
-      
-      const fetchedData = await fetchData();
+        const cellId = urlParams.get('cellId') || cellIdParam;
+        
+        const fetchedData = await fetchData();
+        if (!isMounted) return;
 
-      // Sincronizar célula do localStorage com dados mais recentes
-      if (fetchedData?.cells) {
-        const savedLeader = localStorage.getItem('ibm_up_leader_cell');
-        if (savedLeader && !cellId) {
-          try {
-            const parsedSaved = JSON.parse(savedLeader);
-            const freshCell = fetchedData.cells.find(c => String(c.id) === String(parsedSaved.id));
-            if (freshCell) {
-              const updatedLeader = { ...freshCell, isTraineeLogin: parsedSaved.isTraineeLogin };
-              setLeaderCell(updatedLeader);
-              setActiveCell(updatedLeader);
-              localStorage.setItem('ibm_up_leader_cell', JSON.stringify(updatedLeader));
+        // Sincronizar célula do localStorage com dados mais recentes
+        if (fetchedData?.cells) {
+          const savedLeader = safeStorageGet('ibm_up_leader_cell');
+          if (savedLeader && !cellId) {
+            const parsedSaved = safeJsonParse(savedLeader);
+            if (parsedSaved?.id) {
+              const freshCell = fetchedData.cells.find(c => String(c.id) === String(parsedSaved.id));
+              if (freshCell) {
+                const updatedLeader = { ...freshCell, isTraineeLogin: parsedSaved.isTraineeLogin };
+                setLeaderCell(updatedLeader);
+                setActiveCell(updatedLeader);
+                safeStorageSet('ibm_up_leader_cell', JSON.stringify(updatedLeader));
+              }
             }
-          } catch (e) {
-            console.error(e);
           }
         }
-      }
-      
-      if (cellId && fetchedData?.cells) {
-        const cell = fetchedData.cells.find(c => String(c.id) === String(cellId));
-        if (cell) {
-          setActiveCell(cell);
-          const dates = getMeetingDates(cell.day_of_week);
-          if (dates.length > 0) setSelectedMeetingDate(dates[dates.length - 1]);
-          
+        
+        if (cellId && fetchedData?.cells) {
+          const cell = fetchedData.cells.find(c => String(c.id) === String(cellId));
+          if (cell) {
+            setActiveCell(cell);
+            const dates = getMeetingDates(cell.day_of_week);
+            if (dates.length > 0) setSelectedMeetingDate(dates[dates.length - 1]);
+            
+            const sundayDates = getMeetingDates('domingo');
+            if (sundayDates.length > 0) setSelectedSundayDate(sundayDates[sundayDates.length - 1]);
+            // Não ativamos mais o modo líder automaticamente via URL.
+            // O usuário deve logar ou clicar em "Primeiro Acesso" na tela de login.
+          }
+        } else {
+          // Se não for modo líder, inicializar datas padrão para o Pastor ver alertas/dashboard
           const sundayDates = getMeetingDates('domingo');
           if (sundayDates.length > 0) setSelectedSundayDate(sundayDates[sundayDates.length - 1]);
-          // Não ativamos mais o modo líder automaticamente via URL.
-          // O usuário deve logar ou clicar em "Primeiro Acesso" na tela de login.
         }
-      } else {
-        // Se não for modo líder, inicializar datas padrão para o Pastor ver alertas/dashboard
-        const sundayDates = getMeetingDates('domingo');
-        if (sundayDates.length > 0) setSelectedSundayDate(sundayDates[sundayDates.length - 1]);
+      } catch (err) {
+        console.error('Erro na inicialização do app:', err);
+      } finally {
+        clearTimeout(initTimeout);
+        if (isMounted) setIsInitialized(true);
       }
-      setIsInitialized(true);
     };
     initFetch();
+
+    return () => {
+      isMounted = false;
+      clearTimeout(initTimeout);
+    };
   }, [cellIdParam]);
+
+  async function fetchReports() {
+    try {
+      const { data: r } = await supabase.from('reports').select('*').order('date', { ascending: false });
+      if (r) setReports(r);
+    } catch (err) {
+      console.error("Erro ao buscar relatórios", err);
+    }
+  }
 
   async function fetchData() {
     setLoading(true);
     try {
-      const { data: s } = await supabase.from('sectors').select('*').order('name');
-      const { data: c } = await supabase.from('cells').select('*').order('name');
-      const { data: m } = await supabase.from('members').select('*').order('name');
-      const { data: r } = await supabase.from('reports').select('*').order('date', { ascending: false });
-      const { data: att } = await supabase.from('cell_attendance').select('*').order('date', { ascending: false });
-      const { data: bc } = await supabase.from('branch_configs').select('*').order('name');
+      const queriesPromise = Promise.allSettled([
+        supabase.from('sectors').select('*').order('name'),
+        supabase.from('cells').select('*').order('name'),
+        supabase.from('members').select('*').order('name'),
+        supabase.from('reports').select('*').order('date', { ascending: false }),
+        supabase.from('cell_attendance').select('*').order('date', { ascending: false }),
+        supabase.from('branch_configs').select('*').order('name'),
+      ]);
+
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Tempo esgotado ao carregar dados')), 10000)
+      );
+
+      const results = await Promise.race([queriesPromise, timeoutPromise]);
+      const getVal = (res) => (res && res.status === 'fulfilled' ? res.value?.data : null);
+
+      const s = getVal(results[0]);
+      const c = getVal(results[1]);
+      const m = getVal(results[2]);
+      const r = getVal(results[3]);
+      const att = getVal(results[4]);
+      const bc = getVal(results[5]);
 
       if (s) setSectors(s);
       if (c) setCells(c);
@@ -1750,7 +1925,7 @@ function ChurchMembershipSystem() {
                    label="Convidar Treinee" 
                    onClick={() => {
                      const link = `${window.location.origin}${window.location.pathname}?${currentBranch ? 'branch=' + currentBranch.toLowerCase() + '&' : ''}cellId=${activeCell?.id}&role=trainee`;
-                     navigator.clipboard.writeText(link);
+                     safeCopyToClipboard(link);
                      alert('Link de convite para Líder em Treinamento copiado!\nEnvie para o seu auxiliar.');
                    }} 
                    open={sidebarOpen} 
@@ -3262,7 +3437,7 @@ function ChurchMembershipSystem() {
                       </div>
 
                       <div className="flex gap-2">
-                        <button onClick={() => { const link = `${window.location.origin}${window.location.pathname}?${currentBranch ? 'branch=' + currentBranch.toLowerCase() + '&' : ''}cellId=${cell.id}`; navigator.clipboard.writeText(link); setCopiedId(cell.id); setTimeout(() => setCopiedId(null), 2000); }} className={`flex-1 py-2.5 rounded-lg flex items-center justify-center gap-2 font-black text-[8px] uppercase tracking-widest transition-all ${copiedId === cell.id ? 'bg-emerald-600 text-white' : 'bg-blue-600/10 text-blue-500'}`}>{copiedId === cell.id ? 'Copiado!' : 'Link Líder'}</button>
+                        <button onClick={() => { const link = `${window.location.origin}${window.location.pathname}?${currentBranch ? 'branch=' + currentBranch.toLowerCase() + '&' : ''}cellId=${cell.id}`; safeCopyToClipboard(link); setCopiedId(cell.id); setTimeout(() => setCopiedId(null), 2000); }} className={`flex-1 py-2.5 rounded-lg flex items-center justify-center gap-2 font-black text-[8px] uppercase tracking-widest transition-all ${copiedId === cell.id ? 'bg-emerald-600 text-white' : 'bg-blue-600/10 text-blue-500'}`}>{copiedId === cell.id ? 'Copiado!' : 'Link Líder'}</button>
                         <button 
                           onClick={() => { setEditingCellId(cell.id); setCellForm(cell); setShowCellForm(true); }} 
                           className={`p-2.5 rounded-lg border ${darkMode ? 'border-white/10 text-white/50' : 'border-slate-200 text-slate-400'} hover:bg-blue-600/10 hover:text-blue-500 transition-all`}
@@ -3539,7 +3714,7 @@ function ChurchMembershipSystem() {
                 {editingSectorId && (
                   <button type="button" onClick={() => {
                     const link = `${window.location.origin}${window.location.pathname}?sectorLogin=true${currentBranch ? '&branch=' + currentBranch.toLowerCase() : ''}`;
-                    navigator.clipboard.writeText(link);
+                    safeCopyToClipboard(link);
                     alert('Link de acesso copiado!\nO líder de setor deve usar o e-mail e senha configurados acima para entrar.');
                   }} className="w-full mt-4 bg-emerald-600/10 text-emerald-500 hover:bg-emerald-600 hover:text-white py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2">
                     <Copy size={16} /> Copiar Link de Acesso
